@@ -1,7 +1,8 @@
 {
   "files": {
-    "main.css": "/static/css/main.db683720.css",
-    "main.js": "/static/js/main.c341cb73.js",
+    "main.css": "/static/css/main.342f5c04.css",
+    "main.js": "/static/js/main.a37c7ccc.js",
+    "static/js/531.59b4d6fe.chunk.js": "/static/js/531.59b4d6fe.chunk.js",
     "static/media/reef.webp": "/static/media/reef.7a833c6c634930c0de51.webp",
     "static/media/turtle.webp": "/static/media/turtle.820e347ad2ca6ab0deaf.webp",
     "static/media/fish.webp": "/static/media/fish.46cbedf4baf7a5be72e0.webp",
@@ -9,11 +10,12 @@
     "static/media/Onoe_Serika.webp": "/static/media/Onoe_Serika.f218d7cbb8e02f8c916d.webp",
     "static/media/stingray.webp": "/static/media/stingray.1b0a72d8db9c888da826.webp",
     "index.html": "/index.html",
-    "main.db683720.css.map": "/static/css/main.db683720.css.map",
-    "main.c341cb73.js.map": "/static/js/main.c341cb73.js.map"
+    "main.342f5c04.css.map": "/static/css/main.342f5c04.css.map",
+    "main.a37c7ccc.js.map": "/static/js/main.a37c7ccc.js.map",
+    "531.59b4d6fe.chunk.js.map": "/static/js/531.59b4d6fe.chunk.js.map"
   },
   "entrypoints": [
-    "static/css/main.db683720.css",
-    "static/js/main.c341cb73.js"
+    "static/css/main.342f5c04.css",
+    "static/js/main.a37c7ccc.js"
   ]
 }
