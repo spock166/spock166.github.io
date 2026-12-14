@@ -11,10 +11,7 @@ export interface Renderer {
   dispose(): void;
 }
 
-export function createRenderer(canvas: HTMLCanvasElement): Renderer {
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
-  if (!gl) return canvasRenderer(canvas);
-
+export function createProgram(gl: WebGL2RenderingContext, vertex: string, fragment: string) {
   const program = gl.createProgram()!;
   for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
     const shader = gl.createShader(type)!;
@@ -26,6 +23,13 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
   }
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program) || 'Link error');
+  return program;
+}
+
+export function createRenderer(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext | null): Renderer {
+  if (!gl) return canvasRenderer(canvas);
+
+  const program = createProgram(gl, vertex, fragment);
   gl.useProgram(program);
   const viewport = gl.getUniformLocation(program, 'viewport');
   const scale = gl.getUniformLocation(program, 'scale');

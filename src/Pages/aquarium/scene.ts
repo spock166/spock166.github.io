@@ -1,3 +1,4 @@
+import { swim } from './swimming';
 import type { Renderer } from './renderer';
 import reef from './reef.webp';
 import turtle from './turtle.webp';
@@ -98,88 +99,31 @@ const crops = {
   anthias: [0, .61, .49, .264],
   fusilier: [.5, .618, .5, .225],
 } as const;
-type Species = keyof typeof crops;
-interface School {
-  species: Species;
-  x: number;
-  y: number;
-  speed: number;
-  size: number;
-  count: number;
-  haze: number;
-}
-
-const schools = {
-  sunlit: { species: 'fusilier', x: .198, y: .228, speed: .054, size: .048, count: 29, haze: .56 },
-  distant: { species: 'fusilier', x: .59, y: .506, speed: -.066, size: .035, count: 21, haze: .56 },
-  leftReef: { species: 'anthias', x: .255, y: .557, speed: .037, size: .064, count: 12, haze: .10 },
-  rightReef: { species: 'anthias', x: .863, y: .433, speed: -.032, size: .054, count: 10, haze: .13 },
-  tangs: { species: 'tang', x: .236, y: .723, speed: .056, size: .115, count: 3, haze: .08 },
-  butterflies: { species: 'butterfly', x: .764, y: .628, speed: -.031, size: .136, count: 3, haze: .045 },
-} as const;
-
-function drawSchool(renderer: Renderer, image: HTMLImageElement, school: School, t: number,
-                    width: number, height: number, unit: number) {
-  const { species, x, y, speed, size, count, haze } = school;
-  const crop = crops[species];
-  const direction = Math.sign(speed);
-  const length = size * unit;
-  const margin = length * .65;
-  const rhythm = t * .65 + x * 21;
-  const center = x * width + unit * speed * (t + .31 * sin(rhythm));
-  const members = width < height ? Math.ceil(count * .6) : count;
-
-  for (let i = 0; i < members; i++) {
-    const seed = i * 17.32 + y * 42;
-    // A golden-angle spiral distributes neighbors in a loose oval without rows.
-    const radius = Math.sqrt(i) * (count <= 3 ? 1.28 : 1);
-    const angle = i * 2.4 + x * 7 + (species === 'butterfly' ? 1.7 : 0);
-    const spread = radius * .46 * sin(angle);
-    const lag = radius * .94 * cos(angle) + .22 * cos(seed + t * .94);
-    const px = wrap(center - lag * direction * length + margin, width + 2 * margin) - margin;
-    const wave = rhythm - lag * .53;
-    const py = y * height + length * (spread + .13 * cos(seed) + .16 * sin(seed + t * .79))
-             + unit * .022 * sin(wave);
-    const beat = t * (7 + 2 * cos(seed)) + seed;
-    const body = pose(px, py, length * (.91 + .11 * sin(seed)), .14 * cos(wave) + .09 * cos(seed + t), direction);
-    renderer.mesh(image, crop, haze + .045 * cos(seed), 9, 1, (u, v) => {
-      // A traveling bend down the spine swings the tail away from the viewer.
-      const bend = (1 - u) ** 3 * sin(beat + 4 * u);
-      const yaw = .32 * sin(wave + seed);
-      return body((u - .5) * cos(yaw) + .091 * bend * (bend + yaw),
-                  (v - .5) * crop[3] / crop[2] + .055 * bend,
-                  1.08 - .18 * v + .19 * bend);
-    });
-  }
-}
-
 export function createScene(renderer: Renderer, images: Images) {
   const plankton = new Float32Array(260 * 5);
   return (width: number, height: number, t: number) => {
     const unit = min(height, width * 1.16);
-    const portrait = width < height;
     const view = min(1, width / height * .62);
 
-    function track(start: number, speed: number, margin: number) {
-      return wrap(start * width + t * speed * unit + margin * unit, width + 2 * margin * unit) - margin * unit;
-    }
-    const rayX = track(.57, -.042, .26);
-    const raySize = unit * .295;
-    renderer.frame(width, height, t, rayX + .08 * raySize, height * .773 + .29 * raySize, raySize);
-    renderer.mesh(images.reef, [.30 * (1 - view), 0, view, 1], -1, 1, 1, (u, v) => [width * u, height * v, 1]);
-    const school = (group: School) => drawSchool(renderer, images.fish, group, t, width, height, unit);
-    school(schools.sunlit);
-    drawRay(renderer, images.manta, t, track(.735, -.035, .33),
-      height * .255 - unit * .025 * sin(.36 * t), unit * .47, false);
-    school(schools.distant);
-    drawRay(renderer, images.stingray, t, rayX,
-      height * .773 + unit * .026 * sin(.61 * t), raySize, true);
-    school(schools.leftReef);
-    school(schools.rightReef);
-    drawTurtle(renderer, images.turtle, t, track(portrait ? .36 : .34, .049, .28) + unit * .009 * sin(1.42 * t),
-      height * .408 + unit * .029 * sin(t * .32), unit * .47);
-    school(schools.tangs);
-    school(schools.butterflies);
+    swim(width, height, t, {
+      frame(rayX, raySize, rayBaseline) {
+        renderer.frame(width, height, t, rayX + .08 * raySize, rayBaseline + .29 * raySize, raySize);
+        renderer.mesh(images.reef, [.30 * (1 - view), 0, view, 1], -1, 1, 1, (u, v) => [width * u, height * v, 1]);
+      },
+      turtle: (x, y, size) => drawTurtle(renderer, images.turtle, t, x, y, size),
+      ray: (x, y, size, spotted) => drawRay(renderer, spotted ? images.stingray : images.manta, t, x, y, size, spotted),
+      fish(species, x, y, size, angle, direction, beat, yaw, haze) {
+        const crop = crops[species];
+        const body = pose(x, y, size, angle, direction);
+        renderer.mesh(images.fish, crop, haze, 9, 1, (u, v) => {
+          // A traveling bend down the spine swings the tail away from the viewer.
+          const bend = (1 - u) ** 3 * sin(beat + 4 * u);
+          return body((u - .5) * cos(yaw) + .091 * bend * (bend + yaw),
+                      (v - .5) * crop[3] / crop[2] + .055 * bend,
+                      1.08 - .18 * v + .19 * bend);
+        });
+      },
+    });
 
     for (let i = 0; i < plankton.length; i += 5) {
       const depth = .5 + .5 * sin(i * 37.2);

@@ -3,13 +3,18 @@ import { createScene, loadImages } from './aquarium/scene';
 import { createRenderer } from './aquarium/renderer';
 import '../Styles/aquarium.css';
 
+type Mode = '2D' | '3D';
+
 function useAquarium(paused: boolean) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [mode, setMode] = useState<Mode>(() => localStorage.getItem('aquarium-mode') === '3D' ? '3D' : '2D');
+  const [unavailable, setUnavailable] = useState(false);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [images, setImages] = useState<Awaited<ReturnType<typeof loadImages>>>();
   const [contextLost, setContextLost] = useState(false);
-  const playback = useRef<(pause: boolean) => void>();
+  const playback = useRef<() => void>();
+  const stopped = useRef(paused);
   const time = useRef(0);
+  const images = useRef<ReturnType<typeof loadImages>>();
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -20,7 +25,6 @@ function useAquarium(paused: boolean) {
     const restored = () => setContextLost(false);
     canvas.addEventListener('webglcontextlost', lost);
     canvas.addEventListener('webglcontextrestored', restored);
-    loadImages().then(setImages).catch(() => setStatus('error'));
     return () => {
       canvas.removeEventListener('webglcontextlost', lost);
       canvas.removeEventListener('webglcontextrestored', restored);
@@ -28,28 +32,32 @@ function useAquarium(paused: boolean) {
   }, []);
 
   useEffect(() => {
-    if (!images || contextLost) return;
+    stopped.current = paused;
+    playback.current?.();
+  }, [paused]);
+
+  useEffect(() => {
+    if (contextLost) return;
     const canvas = canvasRef.current!;
-    let renderer: ReturnType<typeof createRenderer>;
-    try {
-      renderer = createRenderer(canvas);
-    } catch (error) {
-      console.error('Aquarium failed to initialize', error);
-      setStatus('error');
-      return;
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: true });
+    if (!gl) {
+      setUnavailable(true);
+      if (mode === '3D') {
+        setMode('2D');
+        return;
+      }
     }
-    const draw = createScene(renderer, images);
+    let cancelled = false;
     let frame = 0;
     let last = 0;
     let width = 0;
     let height = 0;
-    let stopped = true;
-
+    let scene: { draw(w: number, h: number, time: number): void; dispose(): void };
     const animate = (now: number) => {
       if (last) time.current += Math.min((now - last) / 1000, .1);
       last = now;
-      draw(width, height, time.current);
-      if (!stopped) frame = requestAnimationFrame(animate);
+      scene.draw(width, height, time.current);
+      if (!stopped.current) frame = requestAnimationFrame(animate);
     };
 
     const sync = () => {
@@ -66,25 +74,48 @@ function useAquarium(paused: boolean) {
       animate(performance.now());
     };
 
-    playback.current = pause => {
-      stopped = pause;
-      sync();
-    };
     const observer = new ResizeObserver(sync);
-    observer.observe(canvas);
-    document.addEventListener('visibilitychange', sync);
-    setStatus('ready');
+    const start = async () => {
+      setStatus('loading');
+      if (mode === '3D') {
+        const { createLowPoly } = await import('./aquarium/lowPoly');
+        if (cancelled) return;
+        scene = createLowPoly(gl!);
+      } else {
+        images.current ??= loadImages();
+        const textures = await images.current;
+        if (cancelled) return;
+        const renderer = createRenderer(canvas, gl);
+        scene = { draw: createScene(renderer, textures), dispose: renderer.dispose };
+      }
+      playback.current = sync;
+      observer.observe(canvas);
+      document.addEventListener('visibilitychange', sync);
+      sync();
+      setStatus('ready');
+      localStorage.setItem('aquarium-mode', mode);
+    };
+    start().catch(error => {
+      if (cancelled) return;
+      console.warn('Aquarium failed to initialize', error);
+      if (mode === '3D') {
+        setUnavailable(true);
+        setMode('2D');
+      } else {
+        setStatus('error');
+      }
+    });
     return () => {
+      cancelled = true;
       playback.current = undefined;
       cancelAnimationFrame(frame);
       observer.disconnect();
       document.removeEventListener('visibilitychange', sync);
-      renderer.dispose();
+      scene?.dispose();
     };
-  }, [images, contextLost]);
+  }, [mode, contextLost]);
 
-  useEffect(() => playback.current?.(paused), [images, contextLost, paused]);
-  return { canvasRef, status };
+  return { canvasRef, status, mode, setMode, unavailable };
 }
 
 function createOceanAmbience() {
@@ -112,7 +143,7 @@ const Aquarium: React.FC = () => {
   const [muted, setMuted] = useState(() => localStorage.getItem('aquarium-muted') !== 'false');
   const [fullscreen, setFullscreen] = useState(false);
   const [paused, setPaused] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const { canvasRef, status } = useAquarium(paused);
+  const { canvasRef, status, mode, setMode, unavailable } = useAquarium(paused);
 
   useEffect(() => {
     localStorage.setItem('aquarium-muted', String(muted));
@@ -171,13 +202,18 @@ const Aquarium: React.FC = () => {
   return (
     <div className="aquarium-container" ref={container}>
       <canvas ref={canvasRef} className="aquarium-canvas"
-        role="img" aria-label="A sea turtle, manta ray, spotted stingray and schools of tropical fish swimming over a sunlit coral reef" />
+        role="img" aria-label={mode + " aquarium with a sea turtle, manta ray, spotted stingray and tropical fish swimming over a coral reef"} />
       {status !== 'ready' && (
         <div className="aquarium-status" role="status">
           {status === 'loading' ? 'Loading reef…' : 'Could not load the aquarium. Reload to try again.'}
         </div>
       )}
       <div className="aquarium-controls">
+        <div className="aquarium-mode" role="group" aria-label="Aquarium view">
+          <button aria-pressed={mode === '2D'} onClick={() => setMode('2D')} title="Realistic reef">2D</button>
+          <button aria-pressed={mode === '3D'} disabled={unavailable} onClick={() => setMode('3D')}
+            title={unavailable ? '3D unavailable. This view requires WebGL 2.' : 'Low-poly reef'}>3D</button>
+        </div>
         <button onClick={() => setMuted(!muted)} aria-label={soundLabel} title={soundLabel}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M11 5L6 9H2v6h4l5 4Z" />
